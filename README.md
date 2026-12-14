@@ -3,7 +3,7 @@
 [![CI](https://github.com/methorz/php-profiler/workflows/CI/badge.svg)](https://github.com/methorz/php-profiler/actions)
 [![codecov](https://codecov.io/gh/methorz/php-profiler/branch/main/graph/badge.svg)](https://codecov.io/gh/methorz/php-profiler)
 [![PHPStan](https://img.shields.io/badge/PHPStan-level%20max-brightgreen.svg?style=flat)](https://phpstan.org/)
-[![PHP Version](https://img.shields.io/badge/php-~8.4.27%20%7C%7C%20~8.5.12-blue)](https://www.php.net/)
+[![PHP Version](https://img.shields.io/badge/php-~8.4.28%20%7C%7C%20~8.5.13%20%7C%7C%20~8.6.0-blue)](https://www.php.net/)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Request-scoped performance profiling library for PHP with detailed timing breakdowns, memory tracking, percentile metrics, and intelligent threshold monitoring.
@@ -187,6 +187,8 @@ $storage->store('optimization_v1', $metrics);
 $historical = $storage->retrieve('optimization_v1');
 ```
 
+Directories created by `FileStorage` are accessible to the owner only (0700) and metric files are readable by the owner only (0600), so another user (for example the web server reading files written by a CLI job) cannot read them. Permissions of an existing directory are not changed. Files are written to a temporary file and then renamed into place. Symlinked metric files are refused; the storage directory itself may be a symlink.
+
 ### 6. MySQL Query Analysis
 
 Automatic EXPLAIN for slow queries:
@@ -209,6 +211,8 @@ if ($metrics['total'] > 1.0) { // Slow query
     }
 }
 ```
+
+**Trusted input only.** `explain()` sends the query text to the server as SQL: never pass a query with user input interpolated into it. As a safeguard it uses a native prepared statement and returns an `error` entry for `ANALYZE` (which would execute the query) and for any semicolon other than a trailing one, even inside a string literal or comment. Queries with unbound placeholders cannot be explained.
 
 ### 7. Performance Monitoring with Thresholds
 
@@ -310,7 +314,7 @@ $profiler = ContextAwareProfiler::create()
 
 ## Requirements
 
-- PHP 8.4 (>= 8.4.27) or PHP 8.5 (>= 8.5.12)
+- PHP 8.4 (>= 8.4.28), PHP 8.5 (>= 8.5.13) or PHP 8.6
 - ext-json
 
 ## Testing

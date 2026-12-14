@@ -71,7 +71,7 @@ composer check
 
 ### PHP Version
 
-- Target PHP 8.2+
+- Target PHP 8.4+
 - Use modern PHP features (enums, match expressions, readonly, etc.)
 
 ### Code Style

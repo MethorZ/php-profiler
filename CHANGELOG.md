@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-14
+
+### Security
+- `MysqlQueryExplainer::explain()` no longer sends the query through `PDO::query()`, which allowed stacked statements. It uses a native (non-emulated) prepared statement and returns an `error` entry for queries containing `ANALYZE` or a semicolon other than a trailing one (also inside string literals or comments). Pass trusted SQL only.
+- `FileStorage` creates directories with mode 0700 and files with mode 0600, writes through a temporary file followed by a rename, and refuses symlinked metric files (`store()` and `retrieve()` throw, `has()` returns `false`). Existing directories keep their permissions, and existing files keep theirs until they are stored again.
+
+### Changed
+- PHP requirement raised to `~8.4.28 || ~8.5.13 || ~8.6.0` (8.4.28 and 8.5.13 are security releases). PHP 8.6 is now supported.
+- Updated development dependencies: phpunit/phpunit ^13.5, phpstan/phpstan ^2.4, slevomat/coding-standard ^8.32, squizlabs/php_codesniffer ^4.0.4.
+
 ## [1.1.0] - 2026-10-22
 
 ### Changed

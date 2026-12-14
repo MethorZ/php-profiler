@@ -189,8 +189,6 @@ final class NullProfiler extends OperationProfiler
 {
     /**
      * @param string $_operation Operation name (unused in null profiler)
-     *
-     * @phpstan-ignore-next-line constructor.unusedParameter
      */
     public function __construct(string $_operation)
     {

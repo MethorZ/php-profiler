@@ -6,14 +6,21 @@ namespace MethorZ\Profiler\Storage;
 
 use RuntimeException;
 
+use function chmod;
+use function dirname;
 use function file_exists;
 use function file_get_contents;
 use function file_put_contents;
 use function is_dir;
+use function is_link;
 use function json_decode;
 use function json_encode;
 use function mkdir;
+use function realpath;
+use function rename;
 use function sprintf;
+use function strlen;
+use function tempnam;
 use function unlink;
 
 use const JSON_PRETTY_PRINT;
@@ -25,6 +32,9 @@ use const JSON_UNESCAPED_UNICODE;
  *
  * Stores metrics as JSON files in a directory.
  * Useful for local development and debugging.
+ *
+ * Created directories are accessible to the owner only (0700), metric files are
+ * readable by the owner only (0600) and symlinked metric files are refused.
  */
 final class FileStorage implements StorageInterface
 {
@@ -46,17 +56,14 @@ final class FileStorage implements StorageInterface
     public function store(string $key, array $metrics): void
     {
         $filePath = $this->getFilePath($key);
+        $this->refuseSymlink($filePath);
         $json = json_encode($metrics, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
         if ($json === false) {
             throw new RuntimeException('Failed to encode metrics to JSON');
         }
 
-        $result = file_put_contents($filePath, $json);
-
-        if ($result === false) {
-            throw new RuntimeException(sprintf('Failed to write metrics to file: %s', $filePath));
-        }
+        $this->writeAtomically($filePath, $json);
 
         // Update cache
         $this->cache[$key] = $metrics;
@@ -70,6 +77,7 @@ final class FileStorage implements StorageInterface
         }
 
         $filePath = $this->getFilePath($key);
+        $this->refuseSymlink($filePath);
 
         if (!file_exists($filePath)) {
             return null;
@@ -109,14 +117,17 @@ final class FileStorage implements StorageInterface
 
     public function has(string $key): bool
     {
-        return file_exists($this->getFilePath($key));
+        $filePath = $this->getFilePath($key);
+
+        return !is_link($filePath) && file_exists($filePath);
     }
 
     public function delete(string $key): void
     {
         $filePath = $this->getFilePath($key);
 
-        if (file_exists($filePath)) {
+        // unlink() removes a symlink itself, never its target
+        if (is_link($filePath) || file_exists($filePath)) {
             unlink($filePath);
         }
 
@@ -147,12 +158,49 @@ final class FileStorage implements StorageInterface
         return sprintf('%s/%s.json', $this->storagePath, $safeKey);
     }
 
+    private function refuseSymlink(string $filePath): void
+    {
+        if (is_link($filePath)) {
+            throw new RuntimeException(sprintf('Refusing to use symlinked metrics file: %s', $filePath));
+        }
+    }
+
+    /**
+     * Write to a temporary file in the storage directory, then rename it over the target.
+     */
+    private function writeAtomically(string $filePath, string $contents): void
+    {
+        $failure = sprintf('Failed to write metrics to file: %s', $filePath);
+
+        // tempnam() falls back to the system temp directory (with a notice) if the
+        // storage directory is not writable; that case is rejected below.
+        $tempPath = @tempnam($this->storagePath, 'tmp-');
+
+        if ($tempPath === false) {
+            throw new RuntimeException($failure);
+        }
+
+        try {
+            if (
+                dirname($tempPath) !== realpath($this->storagePath)
+                || !chmod($tempPath, 0600)
+                || file_put_contents($tempPath, $contents) !== strlen($contents)
+                || !@rename($tempPath, $filePath)
+            ) {
+                throw new RuntimeException($failure);
+            }
+        } finally {
+            if (file_exists($tempPath)) {
+                unlink($tempPath);
+            }
+        }
+    }
+
     private function ensureDirectoryExists(): void
     {
         if (!is_dir($this->storagePath)) {
-            $result = mkdir($this->storagePath, 0755, true);
-
-            if (!$result) {
+            // chmod() makes the mode independent of the umask
+            if (!mkdir($this->storagePath, 0700, true) || !chmod($this->storagePath, 0700)) {
                 throw new RuntimeException(sprintf('Failed to create storage directory: %s', $this->storagePath));
             }
         }
