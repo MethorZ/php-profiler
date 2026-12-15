@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MethorZ\Profiler\Storage;
 
+use DirectoryIterator;
 use RuntimeException;
 
 use function chmod;
@@ -16,9 +17,12 @@ use function is_link;
 use function json_decode;
 use function json_encode;
 use function mkdir;
+use function ord;
+use function preg_replace_callback;
 use function realpath;
 use function rename;
 use function sprintf;
+use function str_ends_with;
 use function strlen;
 use function tempnam;
 use function unlink;
@@ -35,6 +39,11 @@ use const JSON_UNESCAPED_UNICODE;
  *
  * Created directories are accessible to the owner only (0700), metric files are
  * readable by the owner only (0600) and symlinked metric files are refused.
+ *
+ * A key maps to the file name of the same text when it only contains letters, digits,
+ * "_" and "-". Every other byte is written as "%" and two uppercase hex digits, so
+ * different keys never share a file. Case-insensitive file systems still treat keys
+ * that differ only in letter case as one.
  */
 final class FileStorage implements StorageInterface
 {
@@ -89,11 +98,14 @@ final class FileStorage implements StorageInterface
             throw new RuntimeException(sprintf('Failed to read metrics from file: %s', $filePath));
         }
 
-        $metrics = json_decode($json, true);
+        $decoded = json_decode($json, true);
 
-        if (!is_array($metrics)) {
+        if (!is_array($decoded)) {
             throw new RuntimeException(sprintf('Invalid JSON in metrics file: %s', $filePath));
         }
+
+        /** @var array<string, mixed> $metrics */
+        $metrics = $decoded;
 
         // Cache for future reads
         $this->cache[$key] = $metrics;
@@ -128,7 +140,7 @@ final class FileStorage implements StorageInterface
 
         // unlink() removes a symlink itself, never its target
         if (is_link($filePath) || file_exists($filePath)) {
-            unlink($filePath);
+            $this->removeFile($filePath);
         }
 
         // Remove from cache
@@ -137,25 +149,36 @@ final class FileStorage implements StorageInterface
 
     public function clear(): void
     {
-        $files = glob($this->storagePath . '/*.json');
-
-        if ($files === false) {
-            return;
-        }
-
-        foreach ($files as $file) {
-            unlink($file);
-        }
-
-        // Clear cache
+        // Entries may be cached for files that survive a failed removal: read them from disk again
         $this->cache = [];
+
+        foreach (new DirectoryIterator($this->storagePath) as $entry) {
+            // Metric files only; never follow a symlink or descend into a directory
+            if (!str_ends_with($entry->getFilename(), '.json') || (!$entry->isLink() && !$entry->isFile())) {
+                continue;
+            }
+
+            $this->removeFile($entry->getPathname());
+        }
     }
 
     private function getFilePath(string $key): string
     {
-        // Sanitize key for filesystem
-        $safeKey = preg_replace('/[^a-zA-Z0-9_-]/', '_', $key);
+        // Injective: "%" is encoded too, so the encoded name decodes to exactly one key
+        $safeKey = preg_replace_callback(
+            '/[^a-zA-Z0-9_-]/',
+            static fn(array $match): string => sprintf('%%%02X', ord($match[0])),
+            $key,
+        );
+
         return sprintf('%s/%s.json', $this->storagePath, $safeKey);
+    }
+
+    private function removeFile(string $filePath): void
+    {
+        if (!@unlink($filePath)) {
+            throw new RuntimeException(sprintf('Failed to remove metrics file: %s', $filePath));
+        }
     }
 
     private function refuseSymlink(string $filePath): void

@@ -26,12 +26,10 @@ jobs:
           tools: composer:2.11.4
 
       - name: Install dependencies
-        run: composer install --prefer-dist --no-progress --no-interaction --no-dev
+        run: composer install --prefer-dist --no-progress --no-interaction
 
       - name: Run quality checks
-        run: |
-          composer install --prefer-dist --no-progress --no-interaction
-          composer check
+        run: composer check
 
       - name: Extract version from tag
         id: version

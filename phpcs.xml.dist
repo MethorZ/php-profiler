@@ -27,7 +27,7 @@
     <rule ref="SlevomatCodingStandard.Classes.UselessLateStaticBinding"/>
     <rule ref="SlevomatCodingStandard.ControlStructures.RequireNullCoalesceOperator"/>
     <rule ref="SlevomatCodingStandard.Functions.UnusedParameter">
-        <exclude-pattern>src/OperationProfiler.php</exclude-pattern>
+        <exclude-pattern>src/NullProfiler.php</exclude-pattern>
         <exclude-pattern>tests/Integration/RealWorldUsageTest.php</exclude-pattern>
     </rule>
     <rule ref="SlevomatCodingStandard.Namespaces.UnusedUses">

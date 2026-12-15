@@ -5,9 +5,15 @@ declare(strict_types=1);
 namespace MethorZ\Profiler\Tests\Unit\Formatter;
 
 use MethorZ\Profiler\Formatter\JsonFormatter;
+use MethorZ\Profiler\Exception\ProfilingException;
 use PHPUnit\Framework\TestCase;
 
+use function fclose;
+use function fopen;
 use function json_decode;
+
+use const INF;
+use const NAN;
 
 final class JsonFormatterTest extends TestCase
 {
@@ -76,5 +82,36 @@ final class JsonFormatterTest extends TestCase
         $output = $formatter->format($metrics);
 
         $this->assertStringContainsString('test_üöä', $output);
+    }
+
+    public function testFormatReplacesNonFiniteFloatsWithNull(): void
+    {
+        $output = (new JsonFormatter(prettyPrint: false))->format(
+            ['total' => NAN, 'phases' => ['a' => INF, 'b' => -INF, 'c' => 0.5]],
+        );
+
+        $this->assertSame('{"total":null,"phases":{"a":null,"b":null,"c":0.5}}', $output);
+    }
+
+    public function testFormatSubstitutesInvalidUtf8(): void
+    {
+        $output = (new JsonFormatter(prettyPrint: false))->format(['operation' => "bad\xB1\x31"]);
+
+        $this->assertSame(['operation' => "bad\u{FFFD}1"], json_decode($output, true));
+    }
+
+    public function testFormatThrowsProfilingExceptionForUnencodableValue(): void
+    {
+        $resource = fopen('php://memory', 'rb');
+        $this->assertIsResource($resource);
+
+        try {
+            $this->expectException(ProfilingException::class);
+            $this->expectExceptionMessage('Failed to encode metrics as JSON');
+
+            (new JsonFormatter())->format(['handle' => $resource]);
+        } finally {
+            fclose($resource);
+        }
     }
 }

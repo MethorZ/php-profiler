@@ -152,6 +152,9 @@ class MockDatabaseRepository
         }
     }
 
+    /**
+     * @return array<string, mixed>
+     */
     public function getLastQueryMetrics(): array
     {
         return $this->getLastProfilingMetrics();

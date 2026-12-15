@@ -72,7 +72,10 @@ final class MetricsCollector
             $metrics = $entry['metrics'];
 
             $duration = (float) $this->toNumber($metrics['total'] ?? 0.0, 'total');
-            $memory = $this->toNumber($metrics['memory']['current'] ?? 0, 'memory.current');
+            $memory = $this->toNumber(
+                $this->toArray($metrics['memory'] ?? [], 'memory')['current'] ?? 0,
+                'memory.current',
+            );
 
             $totalDuration += $duration;
             $totalMemory += $memory;

@@ -151,17 +151,14 @@ final class PerformanceMonitor
      */
     private function getMemoryLimit(): int
     {
-        $memoryLimit = ini_get('memory_limit');
+        $bytes = $this->parseMemoryLimit((string) ini_get('memory_limit'));
 
-        if ($memoryLimit === false || $memoryLimit === '-1') {
-            return PHP_INT_MAX;
-        }
-
-        return $this->parseMemoryLimit($memoryLimit);
+        // -1 (unlimited), 0 and unparsable values leave no limit to compare against
+        return $bytes > 0 ? $bytes : PHP_INT_MAX;
     }
 
     /**
-     * Parse memory limit string to bytes.
+     * Parse memory limit string to bytes; -1 and unparsable values give a value of 0 or less.
      */
     private function parseMemoryLimit(string $memoryLimit): int
     {

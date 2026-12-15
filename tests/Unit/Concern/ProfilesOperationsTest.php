@@ -40,6 +40,9 @@ final class ProfilesOperationsTest extends TestCase
                 $profiler->end();
             }
 
+            /**
+             * @return array<string, mixed>
+             */
             public function getMetrics(): array
             {
                 return $this->getLastProfilingMetrics();
@@ -93,6 +96,9 @@ final class ProfilesOperationsTest extends TestCase
                 $this->clearProfilingMetrics();
             }
 
+            /**
+             * @return array<string, mixed>
+             */
             public function getMetrics(): array
             {
                 return $this->getLastProfilingMetrics();
@@ -125,6 +131,9 @@ final class ProfilesOperationsTest extends TestCase
                 $profiler->end();
             }
 
+            /**
+             * @return array<string, mixed>
+             */
             public function getMetrics(): array
             {
                 return $this->getLastProfilingMetrics();

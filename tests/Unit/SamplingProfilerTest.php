@@ -10,6 +10,11 @@ use PHPUnit\Framework\TestCase;
 
 final class SamplingProfilerTest extends TestCase
 {
+    protected function tearDown(): void
+    {
+        OperationProfiler::setEnabled(true);
+    }
+
     public function testConstructorWithValidRate(): void
     {
         $profiler = new SamplingProfiler(0.5);
@@ -72,5 +77,39 @@ final class SamplingProfilerTest extends TestCase
         $profiler = new SamplingProfiler(0.25);
 
         $this->assertEquals(0.25, $profiler->getSamplingRate());
+    }
+
+    public function testUnsampledStartReturnsNoOpProfiler(): void
+    {
+        $opProfiler = (new SamplingProfiler(0.0))->start('test_operation');
+        $opProfiler->addCount('rows', 5);
+
+        $this->assertSame([], $opProfiler->end());
+    }
+
+    public function testUnsampledStartKeepsProfilingEnabled(): void
+    {
+        (new SamplingProfiler(0.0))->start('test_operation');
+
+        $this->assertTrue(OperationProfiler::isEnabled());
+    }
+
+    public function testUnsampledStartKeepsGloballyDisabledProfilingDisabled(): void
+    {
+        OperationProfiler::setEnabled(false);
+
+        (new SamplingProfiler(0.0))->start('test_operation');
+
+        $this->assertFalse(OperationProfiler::isEnabled());
+    }
+
+    public function testSampledStartKeepsGloballyDisabledProfilingDisabled(): void
+    {
+        OperationProfiler::setEnabled(false);
+
+        $opProfiler = (new SamplingProfiler(1.0))->start('test_operation');
+
+        $this->assertFalse(OperationProfiler::isEnabled());
+        $this->assertSame([], $opProfiler->end());
     }
 }

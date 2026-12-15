@@ -103,6 +103,7 @@ $opProfiler = $profiler->start('operation');
 // Production web: disabled
 // Production CLI: 10% sampling
 // Development: full profiling
+// Unknown or unset APP_ENV: treated as production
 ```
 
 ### 2. Sampling Mode (Production Use)
@@ -187,7 +188,7 @@ $storage->store('optimization_v1', $metrics);
 $historical = $storage->retrieve('optimization_v1');
 ```
 
-Directories created by `FileStorage` are accessible to the owner only (0700) and metric files are readable by the owner only (0600), so another user (for example the web server reading files written by a CLI job) cannot read them. Permissions of an existing directory are not changed. Files are written to a temporary file and then renamed into place. Symlinked metric files are refused; the storage directory itself may be a symlink.
+Directories created by `FileStorage` are accessible to the owner only (0700) and metric files are readable by the owner only (0600), so another user (for example the web server reading files written by a CLI job) cannot read them. Permissions of an existing directory are not changed. Files are written to a temporary file and then renamed into place. Symlinked metric files are refused; the storage directory itself may be a symlink. Operation names are encoded injectively into file names (every character outside `a-z A-Z 0-9 _ -` becomes `%XX`), so distinct names never share a file.
 
 ### 6. MySQL Query Analysis
 

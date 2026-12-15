@@ -47,11 +47,8 @@ final class SamplingProfiler
     public function start(string $operation): OperationProfiler
     {
         if (!$this->shouldSample()) {
-            // Return no-op profiler
-            OperationProfiler::setEnabled(false);
-            $profiler = OperationProfiler::start($operation);
-            OperationProfiler::setEnabled(true);
-            return $profiler;
+            // Never touch the global enabled flag: a no-op profiler is enough
+            return new NullProfiler($operation);
         }
 
         return OperationProfiler::start($operation, $this->monitor);

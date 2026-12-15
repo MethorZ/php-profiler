@@ -153,11 +153,39 @@ final class MysqlQueryExplainerTest extends TestCase
 
         $result = (new MysqlQueryExplainer($pdo))->explain('SELECT');
 
-        $this->assertSame(['error' => 'syntax error'], $result);
+        $this->assertSame(['error' => 'EXPLAIN failed'], $result);
         $this->assertSame(
             [[PDO::ATTR_EMULATE_PREPARES, false], [PDO::ATTR_EMULATE_PREPARES, true]],
             $changes,
         );
+    }
+
+    public function testDoesNotLeakServerMessage(): void
+    {
+        $pdo = $this->createStub(PDO::class);
+        $pdo->method('getAttribute')->willReturn(true);
+        $pdo->method('setAttribute')->willReturn(true);
+        $pdo->method('prepare')->willThrowException(
+            new PDOException("SQLSTATE[42S02]: Table 'shop.secret_users' doesn't exist (host 10.0.0.5)"),
+        );
+
+        $result = (new MysqlQueryExplainer($pdo))->explain('SELECT * FROM secret_users');
+
+        $this->assertSame(['error' => 'EXPLAIN failed'], $result);
+    }
+
+    public function testReportsSqlStateOfFailure(): void
+    {
+        $exception = new PDOException('Table \'shop.secret_users\' doesn\'t exist');
+        $exception->errorInfo = ['42S02', 1146, 'Table \'shop.secret_users\' doesn\'t exist'];
+        $pdo = $this->createStub(PDO::class);
+        $pdo->method('getAttribute')->willReturn(true);
+        $pdo->method('setAttribute')->willReturn(true);
+        $pdo->method('prepare')->willThrowException($exception);
+
+        $result = (new MysqlQueryExplainer($pdo))->explain('SELECT * FROM secret_users');
+
+        $this->assertSame(['error' => 'EXPLAIN failed (SQLSTATE 42S02)'], $result);
     }
 
     private function untouchedPdo(): PDO
@@ -167,5 +195,55 @@ final class MysqlQueryExplainerTest extends TestCase
         $pdo->expects($this->never())->method('query');
 
         return $pdo;
+    }
+
+    public function testNeedsOptimizationDetectsFullScanFilesortTemporaryAndManyRows(): void
+    {
+        $explainer = new MysqlQueryExplainer($this->untouchedPdo());
+
+        $this->assertTrue($explainer->needsOptimization([['type' => 'ALL']]));
+        $this->assertTrue($explainer->needsOptimization([['type' => 'ref', 'Extra' => 'Using filesort']]));
+        $this->assertTrue($explainer->needsOptimization([['type' => 'ref', 'Extra' => 'Using temporary']]));
+        $this->assertTrue($explainer->needsOptimization([['type' => 'ref', 'rows' => '10001']]));
+        $this->assertFalse($explainer->needsOptimization([['type' => 'ref', 'Extra' => 'Using index', 'rows' => 3]]));
+        $this->assertFalse($explainer->needsOptimization(['error' => 'EXPLAIN failed']));
+    }
+
+    public function testSuggestionsReportUnusedIndexWhenKeyIsNull(): void
+    {
+        $explainer = new MysqlQueryExplainer($this->untouchedPdo());
+
+        $suggestions = $explainer->getSuggestions([
+            ['table' => 'users', 'type' => 'ALL', 'key' => null, 'possible_keys' => 'idx_a,idx_b'],
+            ['table' => 'orders', 'type' => 'ALL', 'key' => null, 'possible_keys' => null],
+        ]);
+
+        $this->assertSame(
+            [
+                'Full table scan on "users" - consider adding an index',
+                'No index used on "users" despite possible keys: idx_a,idx_b',
+                'Full table scan on "orders" - consider adding an index',
+            ],
+            array_values($suggestions),
+        );
+    }
+
+    public function testSuggestionsReportFilesortTemporaryTableAndRowCount(): void
+    {
+        $explainer = new MysqlQueryExplainer($this->untouchedPdo());
+
+        $suggestions = $explainer->getSuggestions([
+            ['table' => 'users', 'type' => 'ref', 'key' => 'idx', 'Extra' => 'Using temporary; Using filesort', 'rows' => 25000],
+        ]);
+
+        $this->assertSame(
+            [
+                'Filesort on "users" - consider adding an index that matches ORDER BY',
+                'Temporary table on "users" - may need query optimization',
+                'High row count on "users": 25000 rows examined - consider narrowing query scope',
+            ],
+            array_values($suggestions),
+        );
+        $this->assertSame([], $explainer->getSuggestions(['error' => 'EXPLAIN failed']));
     }
 }

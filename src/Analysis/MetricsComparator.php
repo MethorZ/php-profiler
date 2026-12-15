@@ -12,6 +12,12 @@ use function count;
  * Compare two sets of metrics to analyze performance changes.
  *
  * Useful for measuring optimization impact or detecting regressions.
+ *
+ * @phpstan-type DurationChange array{before: int|float, after: int|float, absolute_change: int|float, percentage_change: int|float, improved: bool, regressed: bool}
+ * @phpstan-type MemoryChange array{before_mb: float, after_mb: float, absolute_change_mb: float, percentage_change: int|float, improved: bool}
+ * @phpstan-type PhaseChange array{before: int|float, after: int|float, absolute_change: int|float, percentage_change: int|float, improved: bool}
+ * @phpstan-type CountChange array{before: int|float, after: int|float, change: int|float}
+ * @phpstan-type Summary array{status: string, messages: list<string>, overall_change_percent: int|float}
  */
 final class MetricsComparator
 {
@@ -31,29 +37,34 @@ final class MetricsComparator
      * @param array<string, mixed> $before Baseline metrics
      * @param array<string, mixed> $after Current metrics
      *
-     * @return array<string, mixed>
+     * @return array{
+     *     duration: DurationChange,
+     *     memory: MemoryChange,
+     *     phases: array<array-key, PhaseChange>,
+     *     counts: array<array-key, CountChange>,
+     *     summary: Summary,
+     * }
      */
     public function compare(array $before, array $after): array
     {
-        $comparison = [
-            'duration' => $this->compareDuration($before, $after),
-            'memory' => $this->compareMemory($before, $after),
-            'phases' => $this->comparePhases($before, $after),
+        $duration = $this->compareDuration($before, $after);
+        $memory = $this->compareMemory($before, $after);
+        $phases = $this->comparePhases($before, $after);
+
+        return [
+            'duration' => $duration,
+            'memory' => $memory,
+            'phases' => $phases,
             'counts' => $this->compareCounts($before, $after),
-            'summary' => [],
+            'summary' => $this->generateSummary($duration, $memory, $phases),
         ];
-
-        // Generate summary
-        $comparison['summary'] = $this->generateSummary($comparison);
-
-        return $comparison;
     }
 
     /**
      * @param array<string, mixed> $before
      * @param array<string, mixed> $after
      *
-     * @return array<string, mixed>
+     * @return DurationChange
      */
     private function compareDuration(array $before, array $after): array
     {
@@ -77,12 +88,18 @@ final class MetricsComparator
      * @param array<string, mixed> $before
      * @param array<string, mixed> $after
      *
-     * @return array<string, mixed>
+     * @return MemoryChange
      */
     private function compareMemory(array $before, array $after): array
     {
-        $beforeMemory = $this->toNumber($before['memory']['current'] ?? 0, 'memory.current');
-        $afterMemory = $this->toNumber($after['memory']['current'] ?? 0, 'memory.current');
+        $beforeMemory = $this->toNumber(
+            $this->toArray($before['memory'] ?? [], 'memory')['current'] ?? 0,
+            'memory.current',
+        );
+        $afterMemory = $this->toNumber(
+            $this->toArray($after['memory'] ?? [], 'memory')['current'] ?? 0,
+            'memory.current',
+        );
 
         $absolute = $afterMemory - $beforeMemory;
         $percentage = $beforeMemory > 0 ? ($absolute / $beforeMemory) * 100 : 0.0;
@@ -100,12 +117,12 @@ final class MetricsComparator
      * @param array<string, mixed> $before
      * @param array<string, mixed> $after
      *
-     * @return array<string, array<string, mixed>>
+     * @return array<array-key, PhaseChange>
      */
     private function comparePhases(array $before, array $after): array
     {
-        $beforePhases = $before['phases'] ?? [];
-        $afterPhases = $after['phases'] ?? [];
+        $beforePhases = $this->toArray($before['phases'] ?? [], 'phases');
+        $afterPhases = $this->toArray($after['phases'] ?? [], 'phases');
 
         $allPhases = array_unique(array_merge(array_keys($beforePhases), array_keys($afterPhases)));
         $comparison = [];
@@ -133,12 +150,12 @@ final class MetricsComparator
      * @param array<string, mixed> $before
      * @param array<string, mixed> $after
      *
-     * @return array<string, array<string, mixed>>
+     * @return array<array-key, CountChange>
      */
     private function compareCounts(array $before, array $after): array
     {
-        $beforeCounts = $before['counts'] ?? [];
-        $afterCounts = $after['counts'] ?? [];
+        $beforeCounts = $this->toArray($before['counts'] ?? [], 'counts');
+        $afterCounts = $this->toArray($after['counts'] ?? [], 'counts');
 
         $allCounts = array_unique(array_merge(array_keys($beforeCounts), array_keys($afterCounts)));
         $comparison = [];
@@ -158,17 +175,18 @@ final class MetricsComparator
     }
 
     /**
-     * @param array<string, mixed> $comparison
+     * @param DurationChange $duration
+     * @param MemoryChange $memory
+     * @param array<array-key, PhaseChange> $phases
      *
-     * @return array<string, mixed>
+     * @return Summary
      */
-    private function generateSummary(array $comparison): array
+    private function generateSummary(array $duration, array $memory, array $phases): array
     {
         $messages = [];
         $status = 'unchanged';
 
         // Duration summary
-        $duration = $comparison['duration'];
         if ($duration['regressed']) {
             $status = 'regressed';
             $messages[] = sprintf(
@@ -188,7 +206,6 @@ final class MetricsComparator
         }
 
         // Memory summary
-        $memory = $comparison['memory'];
         if (abs($memory['percentage_change']) > 10) {
             $verb = $memory['improved'] ? 'reduced' : 'increased';
             $messages[] = sprintf(
@@ -202,7 +219,7 @@ final class MetricsComparator
 
         // Phase highlights
         $significantPhases = array_filter(
-            $comparison['phases'],
+            $phases,
             static fn(array $phase): bool => abs($phase['percentage_change']) > 20,
         );
 

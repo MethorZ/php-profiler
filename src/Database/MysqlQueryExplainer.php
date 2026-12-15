@@ -7,6 +7,17 @@ namespace MethorZ\Profiler\Database;
 use PDO;
 use PDOException;
 
+use function array_key_exists;
+use function array_unique;
+use function is_array;
+use function is_numeric;
+use function is_scalar;
+use function is_string;
+use function preg_match;
+use function rtrim;
+use function sprintf;
+use function str_contains;
+
 /**
  * MySQL-specific query explainer.
  *
@@ -29,7 +40,7 @@ final class MysqlQueryExplainer implements QueryExplainer
      * Any semicolon other than a trailing one and the word ANALYZE are refused,
      * even inside string literals or comments.
      *
-     * @return array<string, mixed>
+     * @return array<array-key, mixed>
      */
     public function explain(string $query): array
     {
@@ -48,7 +59,14 @@ final class MysqlQueryExplainer implements QueryExplainer
         try {
             return $this->explainNatively($statement);
         } catch (PDOException $e) {
-            return ['error' => $e->getMessage()];
+            // The server message can name tables, users and hosts: report the SQLSTATE only
+            $sqlState = $e->errorInfo[0] ?? null;
+
+            return [
+                'error' => is_string($sqlState) && preg_match('/^[0-9A-Z]{5}$/', $sqlState) === 1
+                    ? sprintf('EXPLAIN failed (SQLSTATE %s)', $sqlState)
+                    : 'EXPLAIN failed',
+            ];
         }
     }
 
@@ -58,21 +76,23 @@ final class MysqlQueryExplainer implements QueryExplainer
             return false;
         }
 
-        foreach ($explainData as $row) {
+        foreach ($this->rows($explainData) as $row) {
             // Check for common issues
-            if (isset($row['type']) && $row['type'] === 'ALL') {
+            if (($row['type'] ?? null) === 'ALL') {
                 return true; // Full table scan
             }
 
-            if (isset($row['Extra']) && str_contains($row['Extra'], 'Using filesort')) {
+            $extra = $this->text($row, 'Extra') ?? '';
+
+            if (str_contains($extra, 'Using filesort')) {
                 return true; // Filesort detected
             }
 
-            if (isset($row['Extra']) && str_contains($row['Extra'], 'Using temporary')) {
+            if (str_contains($extra, 'Using temporary')) {
                 return true; // Temporary table detected
             }
 
-            if (isset($row['rows']) && $row['rows'] > 10000) {
+            if ($this->rowCount($row) > 10000) {
                 return true; // Scanning many rows
             }
         }
@@ -88,43 +108,47 @@ final class MysqlQueryExplainer implements QueryExplainer
 
         $suggestions = [];
 
-        foreach ($explainData as $row) {
-            $table = $row['table'] ?? 'unknown';
+        foreach ($this->rows($explainData) as $row) {
+            $table = $this->text($row, 'table') ?? 'unknown';
+            $extra = $this->text($row, 'Extra') ?? '';
+            $possibleKeys = $this->text($row, 'possible_keys');
+            $rowCount = $this->rowCount($row);
 
-            if (isset($row['type']) && $row['type'] === 'ALL') {
+            if (($row['type'] ?? null) === 'ALL') {
                 $suggestions[] = sprintf(
                     'Full table scan on "%s" - consider adding an index',
                     $table,
                 );
             }
 
-            if (isset($row['key']) && $row['key'] === null && isset($row['possible_keys'])) {
+            // EXPLAIN reports "no index chosen" as key NULL, which isset() cannot see
+            if (array_key_exists('key', $row) && $row['key'] === null && $possibleKeys !== null) {
                 $suggestions[] = sprintf(
                     'No index used on "%s" despite possible keys: %s',
                     $table,
-                    $row['possible_keys'],
+                    $possibleKeys,
                 );
             }
 
-            if (isset($row['Extra']) && str_contains($row['Extra'], 'Using filesort')) {
+            if (str_contains($extra, 'Using filesort')) {
                 $suggestions[] = sprintf(
                     'Filesort on "%s" - consider adding an index that matches ORDER BY',
                     $table,
                 );
             }
 
-            if (isset($row['Extra']) && str_contains($row['Extra'], 'Using temporary')) {
+            if (str_contains($extra, 'Using temporary')) {
                 $suggestions[] = sprintf(
                     'Temporary table on "%s" - may need query optimization',
                     $table,
                 );
             }
 
-            if (isset($row['rows']) && $row['rows'] > 10000) {
+            if ($rowCount > 10000) {
                 $suggestions[] = sprintf(
                     'High row count on "%s": %d rows examined - consider narrowing query scope',
                     $table,
-                    $row['rows'],
+                    $rowCount,
                 );
             }
         }
@@ -133,7 +157,47 @@ final class MysqlQueryExplainer implements QueryExplainer
     }
 
     /**
-     * @return array<string, mixed>
+     * The EXPLAIN rows of the data, without entries that are not rows.
+     *
+     * @param array<array-key, mixed> $explainData
+     *
+     * @return list<array<array-key, mixed>>
+     */
+    private function rows(array $explainData): array
+    {
+        $rows = [];
+
+        foreach ($explainData as $row) {
+            if (is_array($row)) {
+                $rows[] = $row;
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @param array<array-key, mixed> $row
+     */
+    private function text(array $row, string $column): ?string
+    {
+        $value = $row[$column] ?? null;
+
+        return is_scalar($value) ? (string) $value : null;
+    }
+
+    /**
+     * @param array<array-key, mixed> $row
+     */
+    private function rowCount(array $row): int
+    {
+        $value = $row['rows'] ?? null;
+
+        return is_numeric($value) ? (int) $value : 0;
+    }
+
+    /**
+     * @return array<array-key, mixed>
      */
     private function explainNatively(string $statement): array
     {

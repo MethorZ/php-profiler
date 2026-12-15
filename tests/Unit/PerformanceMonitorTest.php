@@ -175,4 +175,19 @@ final class PerformanceMonitorTest extends TestCase
 
         $this->assertInstanceOf(PerformanceMonitor::class, $monitor);
     }
+
+    public function testCheckThresholdsIgnoresMemoryWhenUnlimited(): void
+    {
+        $originalLimit = (string) ini_get('memory_limit');
+        ini_set('memory_limit', '-1');
+
+        try {
+            $memory = ['current' => 104857600, 'peak' => 104857600, 'delta' => 0];
+            $warnings = PerformanceMonitor::create()->checkThresholds(new MetricBag('test', 0.1, [], $memory));
+
+            $this->assertSame([], $warnings);
+        } finally {
+            ini_set('memory_limit', $originalLimit);
+        }
+    }
 }

@@ -13,23 +13,23 @@ namespace MethorZ\Profiler\Database;
 interface QueryExplainer
 {
     /**
-     * Explain a query and return analysis data.
+     * Explain a query and return analysis data: the EXPLAIN rows, or an `error` entry.
      *
-     * @return array<string, mixed>
+     * @return array<array-key, mixed>
      */
     public function explain(string $query): array;
 
     /**
      * Check if query needs optimization based on EXPLAIN output.
      *
-     * @param array<string, mixed> $explainData
+     * @param array<array-key, mixed> $explainData
      */
     public function needsOptimization(array $explainData): bool;
 
     /**
      * Get suggestions for query optimization.
      *
-     * @param array<string, mixed> $explainData
+     * @param array<array-key, mixed> $explainData
      *
      * @return array<int, string>
      */

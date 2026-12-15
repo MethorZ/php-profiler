@@ -32,4 +32,14 @@ class ProfilingException extends RuntimeException
     {
         return new self(sprintf('Metric "%s" must be numeric, %s given', $name, get_debug_type($value)));
     }
+
+    public static function invalidStructure(string $name, mixed $value): self
+    {
+        return new self(sprintf('Metric "%s" must be an array, %s given', $name, get_debug_type($value)));
+    }
+
+    public static function encodingFailed(string $reason, ?\Throwable $previous = null): self
+    {
+        return new self(sprintf('Failed to encode metrics as JSON: %s', $reason), 0, $previous);
+    }
 }

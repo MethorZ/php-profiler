@@ -23,6 +23,9 @@
         "php": "~8.4.28 || ~8.5.13 || ~8.6.0",
         "ext-json": "*"
     },
+    "suggest": {
+        "ext-pdo": "Required for MethorZ\\Profiler\\Database\\MysqlQueryExplainer"
+    },
     "require-dev": {
         "phpunit/phpunit": "^13.5",
         "phpstan/phpstan": "^2.4",

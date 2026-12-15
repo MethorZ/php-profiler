@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace MethorZ\Profiler;
 
 use function getenv;
+use function strtolower;
+use function trim;
 
 use const PHP_SAPI;
 
@@ -16,6 +18,11 @@ use const PHP_SAPI;
  * - Production CLI: sampled (10%)
  * - Development: full profiling
  * - Testing: full profiling
+ *
+ * Fails closed: an environment name that is not recognised as development or
+ * testing (for example "prod", "live" or "staging") gets the production policy.
+ * Recognised names (case-insensitive): "development", "dev", "local" and
+ * "testing", "test".
  */
 final class ContextAwareProfiler
 {
@@ -66,11 +73,9 @@ final class ContextAwareProfiler
     {
         $config = $this->getConfiguration();
 
-        // Apply configuration
-        OperationProfiler::setEnabled($config['enabled']);
-
+        // The global enabled flag stays untouched: it belongs to the application
         if (!$config['enabled']) {
-            return OperationProfiler::start($operation);
+            return new NullProfiler($operation);
         }
 
         // Use sampling if configured
@@ -107,7 +112,6 @@ final class ContextAwareProfiler
         }
 
         $env = $this->detectEnvironment();
-        $isCLI = PHP_SAPI === 'cli';
 
         return match (true) {
             $env === 'development' => [
@@ -120,40 +124,46 @@ final class ContextAwareProfiler
                 'sampling_rate' => 1.0,
                 'reason' => 'Testing environment',
             ],
-            $env === 'production' && $isCLI => [
+            $this->isCLI() => [
                 'enabled' => true,
                 'sampling_rate' => $this->forceSamplingRate ?? 0.1, // 10% sampling
                 'reason' => 'Production CLI with sampling',
             ],
-            $env === 'production' => [
+            default => [
                 'enabled' => false,
                 'sampling_rate' => 0.0,
                 'reason' => 'Production web (disabled)',
-            ],
-            default => [
-                'enabled' => true,
-                'sampling_rate' => 1.0,
-                'reason' => 'Unknown environment (default)',
             ],
         };
     }
 
     /**
-     * Detect current environment from common environment variables.
+     * Detect the profiling policy of the current environment.
+     *
+     * Reads APP_ENV, ENVIRONMENT or ENV. Returns "development" or "testing" for the
+     * recognised names and "production" for everything else, including an unset
+     * variable and unknown names such as "prod", "live" or "staging".
+     *
+     * @return 'development'|'testing'|'production'
      */
     private function detectEnvironment(): string
     {
-        // Check common environment variables
         $env = getenv('APP_ENV')
             ?: getenv('ENVIRONMENT')
             ?: getenv('ENV')
-            ?: 'production'; // Safe default
+            ?: '';
 
-        return strtolower($env);
+        return match (strtolower(trim($env))) {
+            'development', 'dev', 'local' => 'development',
+            'testing', 'test' => 'testing',
+            default => 'production',
+        };
     }
 
     /**
      * Check if currently in production environment.
+     *
+     * Environment names that are not recognised count as production.
      */
     public function isProduction(): bool
     {

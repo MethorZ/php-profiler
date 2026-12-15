@@ -107,4 +107,31 @@ final class MetricsComparatorTest extends TestCase
 
         $comparator->compare(['total' => 'fast'], ['total' => 0.5]);
     }
+
+    public function testCompareRejectsNonArrayPhases(): void
+    {
+        $this->expectException(ProfilingException::class);
+        $this->expectExceptionMessage('Metric "phases" must be an array, string given');
+
+        (new MetricsComparator())->compare(['phases' => 'slow'], ['phases' => ['exec' => 0.5]]);
+    }
+
+    public function testCompareRejectsNonArrayMemory(): void
+    {
+        $this->expectException(ProfilingException::class);
+        $this->expectExceptionMessage('Metric "memory" must be an array, int given');
+
+        (new MetricsComparator())->compare(['memory' => 5], ['memory' => ['current' => 1024]]);
+    }
+
+    public function testCompareCounts(): void
+    {
+        $result = (new MetricsComparator())->compare(
+            ['counts' => ['rows' => 10]],
+            ['counts' => ['rows' => 25, 'queries' => 2]],
+        );
+
+        $this->assertSame(['before' => 10, 'after' => 25, 'change' => 15], $result['counts']['rows']);
+        $this->assertSame(['before' => 0, 'after' => 2, 'change' => 2], $result['counts']['queries']);
+    }
 }

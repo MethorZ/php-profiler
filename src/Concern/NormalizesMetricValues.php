@@ -22,4 +22,18 @@ trait NormalizesMetricValues
 
         return $value + 0;
     }
+
+    /**
+     * @return array<array-key, mixed>
+     *
+     * @throws ProfilingException When the value is not an array
+     */
+    private function toArray(mixed $value, string $metric): array
+    {
+        if (!is_array($value)) {
+            throw ProfilingException::invalidStructure($metric, $value);
+        }
+
+        return $value;
+    }
 }
